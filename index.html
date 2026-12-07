@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Expression Coach — Groq + Qwen3-TTS</title>
-  <script src="https://tailwindcss.com"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
   <style>
     body {
       background: radial-gradient(circle at top left, #0f172a, #1e1b4b, #090d16);
@@ -30,9 +30,7 @@
       70% { transform: scale(1.05); box-shadow: 0 0 0 14px rgba(239, 68, 68, 0); }
       100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
     }
-    .recording-pulse {
-      animation: pulse-ring 1.4s infinite;
-    }
+    .recording-pulse { animation: pulse-ring 1.4s infinite; }
   </style>
 </head>
 <body class="antialiased selection:bg-indigo-500 selection:text-white">
@@ -108,7 +106,7 @@
     <section id="tab-practice" class="hidden space-y-4">
       <div class="glass rounded-2xl p-5 text-center space-y-4">
         <p class="text-xs uppercase tracking-wider text-slate-400 font-semibold">Phrase à prononcer</p>
-        <p id="practice-target" class="text-lg font-bold text-cyan-300">"Break the ice"</p>
+        <p id="practice-target" class="text-lg font-bold text-cyan-300">Break the ice</p>
 
         <div class="flex justify-center gap-2">
           <button onclick="speakText(document.getElementById('practice-target').innerText, false)" class="px-3.5 py-2 rounded-xl glass text-xs font-semibold">
@@ -131,11 +129,11 @@
       <div id="practice-feedback" class="hidden glass rounded-2xl p-4 space-y-3">
         <div class="flex items-center justify-between">
           <span class="text-xs uppercase text-slate-400 font-semibold">Score Prononciation</span>
-          <span id="fb-score" class="text-lg font-extrabold text-emerald-400">92%</span>
+          <span id="fb-score" class="text-lg font-extrabold text-emerald-400">0%</span>
         </div>
         <p class="text-xs text-slate-400">Vous avez dit : <span id="fb-transcript" class="text-white italic"></span></p>
         <p id="fb-tip" class="text-sm text-slate-200 leading-relaxed"></p>
-        <button id="fb-speak-btn" class="w-full py-2.5 rounded-xl bg-indigo-500/25 border border-indigo-400/30 text-indigo-200 text-xs font-semibold">
+        <button id="fb-speak-btn" onclick="speakText(document.getElementById('practice-target').innerText, true)" class="w-full py-2.5 rounded-xl bg-indigo-500/25 border border-indigo-400/30 text-indigo-200 text-xs font-semibold">
           🔊 Réécouter le retour vocal du Coach
         </button>
       </div>
@@ -175,7 +173,7 @@
 
   <!-- SETTINGS MODAL -->
   <div id="settings-modal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
-    <div class="glass bg-slate-900/95 rounded-2xl w-full max-w-md p-5 space-y-4 border border-white/15">
+    <div class="glass bg-slate-900/95 rounded-2xl w-full max-w-md p-5 space-y-4 border border-white/15 max-h-[90vh] overflow-y-auto">
       <div class="flex items-center justify-between">
         <h2 class="text-lg font-bold">Paramètres API & Voix</h2>
         <button onclick="closeSettings()" class="text-slate-400 text-xl">✕</button>
@@ -194,6 +192,478 @@
             class="w-full bg-slate-950 border border-white/15 rounded-xl px-3 py-2.5 text-white text-xs" />
         </div>
 
-        <div class="grid grid-cols-2 gap-2">
-          <div>
-            <label class="block text-xs text-slate-300 mb-1">Voix Qwen3-TTS</label> 
+        <div>
+          <label class="block text-xs text-slate-300 mb-1">Modèle Qwen3-TTS (Hugging Face)</label>
+          <input id="cfg-model" type="text" placeholder="Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice"
+            class="w-full bg-slate-950 border border-white/15 rounded-xl px-3 py-2.5 text-white text-xs" />
+        </div>
+
+        <div>
+          <label class="block text-xs text-slate-300 mb-1">Voix du navigateur (secours si Qwen3-TTS échoue)</label>
+          <select id="cfg-voice" class="w-full bg-slate-950 border border-white/15 rounded-xl px-3 py-2.5 text-white text-xs"></select>
+        </div>
+
+        <p class="text-[11px] text-slate-400 leading-relaxed">
+          Vos clés restent seulement dans ce navigateur (localStorage). Si Qwen3-TTS ne répond pas, l'app utilise automatiquement la voix du navigateur.
+        </p>
+      </div>
+
+      <button onclick="saveSettings()" class="w-full py-3 rounded-xl bg-gradient-to-r from-indigo-500 to-cyan-500 text-slate-950 font-bold text-sm">
+        Enregistrer
+      </button>
+    </div>
+  </div>
+
+  <script>
+    // ============ HELPERS ============
+    const $ = (id) => document.getElementById(id);
+
+    const store = {
+      get(k, d = '') {
+        try { const v = localStorage.getItem(k); return v === null ? d : v; } catch (e) { return d; }
+      },
+      set(k, v) {
+        try { localStorage.setItem(k, v); } catch (e) {}
+      }
+    };
+
+    function esc(s) {
+      return String(s ?? '').replace(/[&<>"']/g, (c) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[c]));
+    }
+
+    const DEFAULT_MODEL = 'Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice';
+    const LLM_MODEL = 'llama-3.3-70b-versatile';
+    const STT_MODEL = 'whisper-large-v3-turbo';
+
+    const RANDOM_EXPRESSIONS = [
+      'Break the ice', 'Piece of cake', 'It\'s up to you', 'Hit the books', 'Under the weather',
+      'Call it a day', 'Cost an arm and a leg', 'Once in a blue moon', 'Let the cat out of the bag',
+      'On the same page', 'Get out of hand', 'Keep an eye on', 'Take it easy', 'Run out of time',
+      'Better late than never', 'Give it a try', 'Make up your mind', 'Figure it out',
+      'In the long run', 'Sooner or later', 'Hang in there', 'Back to square one'
+    ];
+
+    let currentData = null;
+    let currentAudio = null;
+    let speakToken = 0;
+
+    // ============ TABS ============
+    function switchTab(name) {
+      ['coach', 'practice', 'history'].forEach((t) => {
+        $('tab-' + t).classList.toggle('hidden', t !== name);
+        const btn = $('nav-' + t);
+        btn.classList.toggle('text-cyan-400', t === name);
+        btn.classList.toggle('font-semibold', t === name);
+        btn.classList.toggle('text-slate-400', t !== name);
+      });
+      if (name === 'history') renderHistory();
+    }
+
+    // ============ SETTINGS ============
+    function populateVoices() {
+      const sel = $('cfg-voice');
+      if (!sel || !('speechSynthesis' in window)) return;
+      const voices = speechSynthesis.getVoices().filter((v) => v.lang && v.lang.toLowerCase().startsWith('en'));
+      const saved = store.get('cfg_voice', '');
+      sel.innerHTML = '<option value="">Automatique (anglais)</option>' +
+        voices.map((v) => `<option value="${esc(v.name)}" ${v.name === saved ? 'selected' : ''}>${esc(v.name)} (${esc(v.lang)})</option>`).join('');
+    }
+    if ('speechSynthesis' in window) {
+      speechSynthesis.onvoiceschanged = populateVoices;
+    }
+
+    function updateBadge() {
+      const badge = $('tts-status-badge');
+      if (store.get('cfg_hf')) {
+        badge.textContent = 'Qwen3-TTS actif • Son Studio';
+        badge.className = 'text-[11px] text-emerald-400';
+      } else {
+        badge.textContent = 'Voix du navigateur • Ajoutez un token HF pour Qwen3-TTS';
+        badge.className = 'text-[11px] text-amber-400';
+      }
+    }
+
+    function openSettings() {
+      $('cfg-groq').value = store.get('cfg_groq');
+      $('cfg-hf').value = store.get('cfg_hf');
+      $('cfg-model').value = store.get('cfg_model', DEFAULT_MODEL);
+      populateVoices();
+      $('settings-modal').classList.remove('hidden');
+    }
+    function closeSettings() { $('settings-modal').classList.add('hidden'); }
+    function saveSettings() {
+      store.set('cfg_groq', $('cfg-groq').value.trim());
+      store.set('cfg_hf', $('cfg-hf').value.trim());
+      store.set('cfg_model', $('cfg-model').value.trim() || DEFAULT_MODEL);
+      store.set('cfg_voice', $('cfg-voice').value);
+      updateBadge();
+      closeSettings();
+    }
+
+    // ============ GROQ: EXPLANATION ============
+    async function groqJSON(system, user) {
+      const key = store.get('cfg_groq');
+      if (!key) throw new Error('NO_KEY');
+      const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: LLM_MODEL,
+          temperature: 0.4,
+          response_format: { type: 'json_object' },
+          messages: [
+            { role: 'system', content: system },
+            { role: 'user', content: user }
+          ]
+        })
+      });
+      if (!res.ok) {
+        const t = await res.text();
+        throw new Error('Groq ' + res.status + ' : ' + t.slice(0, 200));
+      }
+      const data = await res.json();
+      return JSON.parse(data.choices[0].message.content);
+    }
+
+    const COACH_SYSTEM = `You are an English coach for a French-speaking beginner (level A2-B1).
+Reply ONLY with one JSON object, no other text, with this exact shape:
+{
+  "expression": "the expression, corrected if needed",
+  "register": "Courant" or "Familier" or "Formel",
+  "meaning_en": "the REAL idiomatic meaning in very simple English, one short sentence",
+  "meaning_fr": "the same meaning in simple French, with a natural French equivalent",
+  "mistake_fr": "one common mistake in French (for example: taking the words literally)",
+  "examples": [
+    { "lines": ["Anna: ...", "Tom: ..."], "explain": "very simple English explanation" },
+    { "lines": ["...", "..."], "explain": "..." },
+    { "lines": ["...", "..."], "explain": "..." }
+  ]
+}
+STRICT RULES:
+1. Use the easiest English words. Short sentences. A beginner must understand.
+2. Always give the idiomatic meaning first. NEVER use the literal meaning as an example of the idiomatic meaning.
+3. Every example must be a realistic, logical dialogue (2 lines) that a native speaker would really say.
+4. Check each example: does the expression fit? Is the conversation logical? If not, replace it.
+5. Correct meaning first, then natural examples, then simple words.
+6. Each line starts with a first name and a colon (Anna: ...).`;
+
+    async function analyzeExpression() {
+      const expr = $('expression-input').value.trim();
+      if (!expr) { $('expression-input').focus(); return; }
+      const btn = $('analyze-btn');
+      const oldText = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = '⏳ Analyse en cours...';
+      try {
+        const data = await groqJSON(COACH_SYSTEM, 'Explain this English expression: ' + expr);
+        data.expression = data.expression || expr;
+        currentData = data;
+        renderResult(data);
+        saveHistory(data);
+        $('practice-target').textContent = data.expression;
+      } catch (e) {
+        if (e.message === 'NO_KEY') {
+          alert('Ajoutez votre clé API Groq dans les paramètres ⚙️.');
+          openSettings();
+        } else {
+          alert('Erreur : ' + e.message);
+        }
+      } finally {
+        btn.disabled = false;
+        btn.textContent = oldText;
+      }
+    }
+
+    function renderResult(d) {
+      $('coach-result').classList.remove('hidden');
+      $('res-register').textContent = d.register || 'Courant';
+      $('res-title').textContent = d.expression;
+      $('res-meaning').innerHTML =
+        `<span class="font-semibold text-white">${esc(d.meaning_en)}</span><br>` +
+        `<span class="text-slate-300">🇫🇷 ${esc(d.meaning_fr)}</span>`;
+      $('res-mistake').textContent = d.mistake_fr || '';
+      const box = $('res-examples');
+      box.innerHTML = '';
+      (d.examples || []).forEach((ex, i) => {
+        const div = document.createElement('div');
+        div.className = 'p-3 rounded-xl bg-slate-900/60 border border-white/10 space-y-1.5';
+        const lines = (ex.lines || []).map((l) => `<p class="text-sm text-white">${esc(l)}</p>`).join('');
+        div.innerHTML = `
+          <div class="flex items-center justify-between">
+            <span class="text-[11px] uppercase tracking-wider text-slate-400 font-semibold">Exemple ${i + 1}</span>
+            <div class="flex gap-1.5">
+              <button onclick="speakExample(${i}, false)" class="px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 text-xs">🔊</button>
+              <button onclick="speakExample(${i}, true)" class="px-2.5 py-1 rounded-lg bg-amber-500/20 text-amber-300 text-xs">🐢</button>
+            </div>
+          </div>
+          ${lines}
+          <p class="text-xs text-slate-400">${esc(ex.explain)}</p>`;
+        box.appendChild(div);
+      });
+    }
+
+    function loadRandomExpression() {
+      const e = RANDOM_EXPRESSIONS[Math.floor(Math.random() * RANDOM_EXPRESSIONS.length)];
+      $('expression-input').value = e;
+      analyzeExpression();
+    }
+
+    $('expression-input').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') analyzeExpression();
+    });
+
+    // ============ HISTORY ============
+    function getHistory() {
+      try { return JSON.parse(store.get('history', '[]')); } catch (e) { return []; }
+    }
+    function saveHistory(d) {
+      let h = getHistory().filter((x) => x.expression.toLowerCase() !== d.expression.toLowerCase());
+      h.unshift(d);
+      h = h.slice(0, 20);
+      store.set('history', JSON.stringify(h));
+    }
+    function renderHistory() {
+      const h = getHistory();
+      const box = $('history-list');
+      if (!h.length) {
+        box.innerHTML = '<p class="text-sm text-slate-400 text-center py-6">Aucune expression pour le moment.</p>';
+        return;
+      }
+      box.innerHTML = '';
+      h.forEach((d, i) => {
+        const b = document.createElement('button');
+        b.className = 'w-full text-left glass rounded-xl p-3.5 active:scale-[0.99] transition';
+        b.innerHTML = `<p class="font-semibold text-white text-sm">${esc(d.expression)}</p>
+                       <p class="text-xs text-slate-400 mt-0.5">${esc(d.meaning_fr || d.meaning_en)}</p>`;
+        b.onclick = () => {
+          currentData = d;
+          $('expression-input').value = d.expression;
+          $('practice-target').textContent = d.expression;
+          renderResult(d);
+          switchTab('coach');
+        };
+        box.appendChild(b);
+      });
+    }
+    function clearHistory() {
+      if (confirm('Effacer tout l\'historique ?')) {
+        store.set('history', '[]');
+        renderHistory();
+      }
+    }
+
+    // ============ TTS (Qwen3-TTS via Hugging Face + secours navigateur) ============
+    function showToast(text) {
+      $('audio-toast-text').textContent = text;
+      $('audio-toast').classList.remove('hidden');
+    }
+    function hideToast() { $('audio-toast').classList.add('hidden'); }
+
+    function stopAudio() {
+      speakToken++;
+      if (currentAudio) { try { currentAudio.pause(); } catch (e) {} currentAudio = null; }
+      if ('speechSynthesis' in window) speechSynthesis.cancel();
+      hideToast();
+    }
+
+    function cleanForSpeech(text, slow) {
+      const t = String(text).trim();
+      if (!slow) return t;
+      // "Mo pa mo" : mot par mot, avec des pauses
+      return t.split(/\s+/).join(' ... ');
+    }
+
+    async function speakWithHF(text, slow, token) {
+      const hf = store.get('cfg_hf');
+      const model = store.get('cfg_model', DEFAULT_MODEL) || DEFAULT_MODEL;
+      const res = await fetch('https://api-inference.huggingface.co/models/' + model, {
+        method: 'POST',
+        headers: { 'Authorization': 'Bearer ' + hf, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ inputs: cleanForSpeech(text, slow) })
+      });
+      if (!res.ok) throw new Error('HF ' + res.status);
+      const blob = await res.blob();
+      if (!blob.type.startsWith('audio') && !blob.type.includes('octet')) throw new Error('HF: réponse non audio');
+      if (token !== speakToken) return;
+      const url = URL.createObjectURL(blob);
+      const audio = new Audio(url);
+      audio.preservesPitch = true;
+      audio.playbackRate = slow ? 0.85 : 1;
+      currentAudio = audio;
+      await new Promise((resolve, reject) => {
+        audio.onended = () => { URL.revokeObjectURL(url); resolve(); };
+        audio.onerror = () => reject(new Error('Lecture audio impossible'));
+        audio.play().catch(reject);
+      });
+    }
+
+    function speakWithBrowser(text, slow, token) {
+      return new Promise((resolve, reject) => {
+        if (!('speechSynthesis' in window)) return reject(new Error('Pas de synthèse vocale'));
+        speechSynthesis.cancel();
+        const u = new SpeechSynthesisUtterance(cleanForSpeech(text, slow));
+        u.lang = 'en-US';
+        u.rate = slow ? 0.7 : 0.95;
+        const wanted = store.get('cfg_voice');
+        const voices = speechSynthesis.getVoices();
+        const v = voices.find((x) => x.name === wanted) || voices.find((x) => x.lang && x.lang.toLowerCase().startsWith('en'));
+        if (v) u.voice = v;
+        u.onend = resolve;
+        u.onerror = () => reject(new Error('Erreur voix navigateur'));
+        if (token === speakToken) speechSynthesis.speak(u);
+        else resolve();
+      });
+    }
+
+    async function speakText(text, slow = false) {
+      if (!text) return;
+      stopAudio();
+      const token = speakToken;
+      try {
+        if (store.get('cfg_hf')) {
+          showToast('⏳ Génération de la voix Qwen3-TTS...');
+          try {
+            await speakWithHF(text, slow, token);
+            hideToast();
+            return;
+          } catch (e) {
+            if (token !== speakToken) return;
+            showToast('Qwen3-TTS indisponible, voix du navigateur...');
+          }
+        } else {
+          showToast('🔊 Lecture...');
+        }
+        await speakWithBrowser(text, slow, token);
+      } catch (e) {
+        console.error(e);
+      } finally {
+        if (token === speakToken) hideToast();
+      }
+    }
+
+    function speakCurrentMain(slow) {
+      if (currentData) speakText(currentData.expression, slow);
+    }
+
+    function speakExample(i, slow) {
+      if (!currentData || !currentData.examples || !currentData.examples[i]) return;
+      const text = currentData.examples[i].lines
+        .map((l) => String(l).replace(/^[^:]{1,20}:\s*/, ''))
+        .join(' ');
+      speakText(text, slow);
+    }
+
+    // ============ MICROPHONE + WHISPER ============
+    let recorder = null;
+    let chunks = [];
+    let recording = false;
+
+    async function toggleRecording() {
+      if (recording) { recorder && recorder.stop(); return; }
+      if (!store.get('cfg_groq')) {
+        alert('Ajoutez votre clé API Groq dans les paramètres ⚙️.');
+        openSettings();
+        return;
+      }
+      try {
+        stopAudio();
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        recorder = new MediaRecorder(stream);
+        chunks = [];
+        recorder.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); };
+        recorder.onstop = async () => {
+          recording = false;
+          stream.getTracks().forEach((t) => t.stop());
+          $('mic-btn').classList.remove('recording-pulse');
+          $('mic-status').textContent = '⏳ Analyse de votre voix...';
+          const type = recorder.mimeType || 'audio/webm';
+          const blob = new Blob(chunks, { type });
+          await processRecording(blob);
+        };
+        recorder.start();
+        recording = true;
+        $('mic-btn').classList.add('recording-pulse');
+        $('mic-status').textContent = '🔴 Je vous écoute... Appuyez pour arrêter';
+      } catch (e) {
+        alert('Micro non disponible : ' + e.message);
+      }
+    }
+
+    async function transcribe(blob) {
+      const ext = blob.type.includes('mp4') ? 'm4a' : blob.type.includes('ogg') ? 'ogg' : 'webm';
+      const fd = new FormData();
+      fd.append('file', blob, 'speech.' + ext);
+      fd.append('model', STT_MODEL);
+      fd.append('language', 'en');
+      fd.append('response_format', 'json');
+      const res = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+        method: 'POST',
+        headers: { 'Authorization': 'Bearer ' + store.get('cfg_groq') },
+        body: fd
+      });
+      if (!res.ok) throw new Error('Whisper ' + res.status);
+      const data = await res.json();
+      return (data.text || '').trim();
+    }
+
+    function normalize(s) {
+      return String(s).toLowerCase().replace(/[^a-z0-9' ]+/g, ' ').replace(/\s+/g, ' ').trim();
+    }
+    function levenshtein(a, b) {
+      const m = a.length, n = b.length;
+      if (!m) return n;
+      if (!n) return m;
+      let prev = Array.from({ length: n + 1 }, (_, j) => j);
+      for (let i = 1; i <= m; i++) {
+        const cur = [i];
+        for (let j = 1; j <= n; j++) {
+          cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+        }
+        prev = cur;
+      }
+      return prev[n];
+    }
+    function similarityScore(target, said) {
+      const a = normalize(target), b = normalize(said);
+      if (!a || !b) return 0;
+      const d = levenshtein(a, b);
+      return Math.max(0, Math.round((1 - d / Math.max(a.length, b.length)) * 100));
+    }
+
+    async function processRecording(blob) {
+      const target = $('practice-target').innerText;
+      try {
+        const said = await transcribe(blob);
+        const score = similarityScore(target, said);
+        $('practice-feedback').classList.remove('hidden');
+        $('fb-score').textContent = score + '%';
+        $('fb-score').className = 'text-lg font-extrabold ' +
+          (score >= 85 ? 'text-emerald-400' : score >= 60 ? 'text-amber-400' : 'text-rose-400');
+        $('fb-transcript').textContent = said || '(rien entendu)';
+        $('fb-tip').textContent = '⏳ Le coach prépare son conseil...';
+        $('mic-status').textContent = 'Appuyez pour réessayer';
+
+        try {
+          const tip = await groqJSON(
+            'You are a kind English pronunciation coach for a French speaker. Reply ONLY with JSON: {"tip_fr": "2 short sentences in simple French: what was good, and one thing to improve"}.',
+            `Target: "${target}". The learner said: "${said}". Score: ${score}%.`
+          );
+          $('fb-tip').textContent = tip.tip_fr || '';
+        } catch (e) {
+          $('fb-tip').textContent = score >= 85
+            ? 'Très bien ! Continuez comme ça.'
+            : 'Écoutez la phrase en mode "Mo pa mo", puis réessayez lentement.';
+        }
+      } catch (e) {
+        $('mic-status').textContent = 'Erreur : ' + e.message;
+      }
+    }
+
+    // ============ INIT ============
+    updateBadge();
+    populateVoices();
+  </script>
+</body>
+</html>

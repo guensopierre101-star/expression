@@ -187,6 +187,12 @@
         </div>
 
         <div>
+          <label class="block text-xs text-slate-300 mb-1">Modèle Groq (texte)</label>
+          <input id="cfg-llm" type="text" placeholder="openai/gpt-oss-120b"
+            class="w-full bg-slate-950 border border-white/15 rounded-xl px-3 py-2.5 text-white text-xs" />
+        </div>
+
+        <div>
           <label class="block text-xs text-slate-300 mb-1">Token Hugging Face HF_TOKEN (Recommandé)</label>
           <input id="cfg-hf" type="password" placeholder="hf_..."
             class="w-full bg-slate-950 border border-white/15 rounded-xl px-3 py-2.5 text-white text-xs" />
@@ -234,8 +240,12 @@
     }
 
     const DEFAULT_MODEL = 'Qwen/Qwen3-TTS-12Hz-1.7B-CustomVoice';
-    const LLM_MODEL = 'llama-3.3-70b-versatile';
+    const DEFAULT_LLM = 'openai/gpt-oss-120b';
     const STT_MODEL = 'whisper-large-v3-turbo';
+
+    function llmModel() {
+      return store.get('cfg_llm', DEFAULT_LLM) || DEFAULT_LLM;
+    }
 
     const RANDOM_EXPRESSIONS = [
       'Break the ice', 'Piece of cake', 'It\'s up to you', 'Hit the books', 'Under the weather',
@@ -287,6 +297,7 @@
 
     function openSettings() {
       $('cfg-groq').value = store.get('cfg_groq');
+      $('cfg-llm').value = llmModel();
       $('cfg-hf').value = store.get('cfg_hf');
       $('cfg-model').value = store.get('cfg_model', DEFAULT_MODEL);
       populateVoices();
@@ -295,6 +306,7 @@
     function closeSettings() { $('settings-modal').classList.add('hidden'); }
     function saveSettings() {
       store.set('cfg_groq', $('cfg-groq').value.trim());
+      store.set('cfg_llm', $('cfg-llm').value.trim() || DEFAULT_LLM);
       store.set('cfg_hf', $('cfg-hf').value.trim());
       store.set('cfg_model', $('cfg-model').value.trim() || DEFAULT_MODEL);
       store.set('cfg_voice', $('cfg-voice').value);
@@ -310,7 +322,7 @@
         method: 'POST',
         headers: { 'Authorization': 'Bearer ' + key, 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          model: LLM_MODEL,
+          model: llmModel(),
           temperature: 0.4,
           response_format: { type: 'json_object' },
           messages: [
@@ -321,6 +333,9 @@
       });
       if (!res.ok) {
         const t = await res.text();
+        if (res.status === 404) {
+          throw new Error('Modèle "' + llmModel() + '" introuvable sur Groq. Changez-le dans ⚙️ (Modèle Groq). Détail : ' + t.slice(0, 150));
+        }
         throw new Error('Groq ' + res.status + ' : ' + t.slice(0, 200));
       }
       const data = await res.json();
@@ -603,7 +618,10 @@ STRICT RULES:
         headers: { 'Authorization': 'Bearer ' + store.get('cfg_groq') },
         body: fd
       });
-      if (!res.ok) throw new Error('Whisper ' + res.status);
+      if (!res.ok) {
+        const t = await res.text();
+        throw new Error('Whisper ' + res.status + ' : ' + t.slice(0, 150));
+      }
       const data = await res.json();
       return (data.text || '').trim();
     }
